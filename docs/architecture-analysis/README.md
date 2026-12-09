@@ -21,6 +21,7 @@ Audit kiến trúc chỉ đọc. Commit `32450b2`, ngày 2026-12-08. Audit khôn
 | [13-improvement-roadmap.md](13-improvement-roadmap.md) | Lộ trình 8 phase |
 | [14-notifications-module-anatomy.md](14-notifications-module-anatomy.md) | Giải phẫu một feature module: vai trò từng file, luồng dữ liệu, checklist |
 | [15-file-reference.md](15-file-reference.md) | Tham chiếu từng file của toàn bộ codebase: tầng, chức năng, endpoint, luồng qua file, cần sửa X thì mở file nào |
+| [16-setup-and-frontend-integration.md](16-setup-and-frontend-integration.md) | Cài đặt backend local và kết nối frontend: cấu hình, proxy, cookie/CSRF, lỗi, đăng nhập, OIDC, mobile, upload file, xử lý sự cố |
 | [architecture-overview.mmd](architecture-overview.mmd) | Sơ đồ hệ thống |
 | [dependency-graph.mmd](dependency-graph.mmd) | Sơ đồ crate |
 | [database-er-diagram.mmd](database-er-diagram.mmd) | ER diagram đầy đủ |
