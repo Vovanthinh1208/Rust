@@ -6,6 +6,7 @@ Audit kiến trúc chỉ đọc. Commit `32450b2`, ngày 2026-12-08. Audit khôn
 
 | File | Nội dung |
 | --- | --- |
+| [00-tong-hop.md](00-tong-hop.md) | **Đọc trước tiên.** Tổng hợp toàn bộ hệ thống, trạng thái hiện tại và tài liệu nên đọc tiếp |
 | [01-system-overview.md](01-system-overview.md) | Hệ thống là gì, số liệu, dependency, external service, phần chưa xác minh |
 | [02-architecture-style.md](02-architecture-style.md) | Phong cách kiến trúc, DI, DIP, sơ đồ thành phần |
 | [03-repository-structure.md](03-repository-structure.md) | Cấu trúc thư mục, entry point, cấu hình |
