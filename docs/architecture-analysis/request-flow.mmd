@@ -1,0 +1,44 @@
+%% Request lifecycle for an authenticated, organization-scoped request.
+%% Example: POST /api/v1/organizations/{organization_id}/posts
+%% Evidence: src/http/mod.rs, src/http/middleware.rs, src/http/extract.rs,
+%% src/http/v1/posts/create_post.rs, crates/application/src/posts/service.rs,
+%% crates/application/src/organizations/service.rs, crates/application/src/identity/sessions.rs
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant S as Sentry layer
+    participant M as request_context middleware
+    participant R as Axum router + CORS + body limit
+    participant X as Extractors (Session, ApiPath, ApiJson)
+    participant H as create_post handler
+    participant P as PostService
+    participant O as OrganizationService
+    participant I as IdentityService
+    participant Z as Cedar Authorization
+    participant DB as PostgreSQL
+
+    C->>S: HTTP request
+    S->>M: request
+    M->>M: request_id = UUIDv7, tracing span
+    M->>M: validate_origin (CSRF) for unsafe methods
+    M->>M: try_acquire request permit (else 503 busy)
+    M->>R: run with timeout (HTTP_TIMEOUT_SECONDS)
+    R->>X: route match /api/v1/...
+    X->>I: authenticate_session(token)
+    I->>DB: SELECT session by token_hash (pool)
+    I->>DB: BEGIN; SELECT account FOR NO KEY UPDATE; re-read session; clock_timestamp(); touch session if >= 1 min; COMMIT
+    X->>X: ApiPath<Uuid>, ApiJson<PostInput> + validator
+    X->>H: AuthenticatedSession, ids, input
+    H->>P: create_post(actor, organization_id, input, trace)
+    P->>DB: BEGIN
+    P->>O: require_member_in_transaction
+    O->>I: lock_authenticated_account (account lock, session recheck)
+    O->>DB: SELECT organization FOR NO KEY UPDATE; SELECT membership
+    O->>Z: require(ReadOrganization)
+    P->>Z: require_post(CreatePost)
+    P->>DB: INSERT post; replace attachments; INSERT search job; INSERT audit event
+    P->>DB: COMMIT
+    P-->>H: PostSummary
+    H-->>M: 201 + JSON PostOutput
+    M->>M: map 4xx/5xx to {error, request_id}; add security headers
+    M-->>C: response + x-request-id

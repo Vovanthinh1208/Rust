@@ -1,0 +1,253 @@
+%% ER diagram derived from crates/migration/src/m2026*.rs (31 migrations).
+%% Column types are the SeaQuery column builders used in the migrations:
+%% uuid, string (string_len), text, bool, int (integer), bigint (big_integer), tstz (timestamp with time zone), jsonb (json_binary).
+erDiagram
+    accounts {
+        uuid id PK
+        string email UK
+        text password_hash "nullable"
+        bool verified
+        bool active
+        bool administrator
+        bigint security_version
+        text totp_secret "nullable, encrypted"
+        bigint totp_last_step
+        tstz created_at
+    }
+    sessions {
+        uuid id PK
+        uuid account_id FK
+        string token_hash UK
+        bigint security_version
+        tstz authenticated_at
+        tstz last_seen_at
+        tstz idle_expires_at
+        tstz expires_at
+    }
+    challenges {
+        uuid id PK
+        string token_hash UK
+        uuid account_id FK
+        string purpose
+        bigint security_version
+        text secret "nullable"
+        tstz expires_at
+    }
+    recovery_codes {
+        uuid id PK
+        uuid account_id FK
+        string code_hash
+    }
+    external_identities {
+        uuid id PK
+        text issuer
+        text subject
+        uuid account_id FK
+    }
+    oauth_flows {
+        uuid id PK
+        string state_hash UK
+        string binding_hash
+        string provider
+        text secret
+        uuid account_id FK "nullable"
+        uuid session_id "nullable, no FK"
+        tstz expires_at
+    }
+    oauth_native_flows {
+        uuid id PK
+        string flow_hash UK
+        string nonce_hash
+        string provider
+        tstz expires_at
+    }
+    rate_limits {
+        uuid id PK
+        string key UK
+        int attempts
+        tstz expires_at
+    }
+    mail_deliveries {
+        uuid id PK
+        uuid account_id FK
+        string challenge_hash "nullable since m018"
+        text ciphertext "nullable"
+        string state
+        tstz expires_at
+        tstz accepted_at
+    }
+    audit_events {
+        uuid id PK
+        uuid account_id FK "nullable"
+        string event
+        uuid request_id
+        string resource_type "m022"
+        uuid resource_id "m022"
+        tstz created_at
+    }
+    organizations {
+        uuid id PK
+        string name
+        uuid owner_id FK
+        bigint version
+        tstz created_at
+    }
+    memberships {
+        uuid id PK
+        uuid organization_id FK
+        uuid account_id FK
+        string role "owner | member"
+    }
+    api_clients {
+        uuid id PK
+        uuid organization_id FK
+        string name
+        jsonb scopes
+        bool active
+        bigint minute_limit
+        bigint month_limit
+        bigint minute_used
+        bigint month_used
+    }
+    api_keys {
+        uuid id PK
+        uuid client_id FK
+        string name
+        string secret_hash
+        tstz expires_at
+        tstz revoked_at
+    }
+    api_usage {
+        uuid id PK
+        uuid client_id FK
+        uuid key_id FK
+        string operation
+        uuid request_id
+        tstz admitted_at
+    }
+    files {
+        uuid id PK
+        uuid organization_id FK
+        uuid uploader_id FK
+        string object_key UK
+        string filename
+        bigint byte_size
+        string state
+        bigint version
+        tstz upload_expires_at
+    }
+    profiles {
+        uuid id PK
+        uuid account_id FK "unique index"
+        string display_name
+        text bio
+        bigint version
+    }
+    posts {
+        uuid id PK
+        uuid organization_id FK
+        uuid author_id FK
+        string title
+        text body
+        string state
+        bigint version
+    }
+    comments {
+        uuid id PK
+        uuid post_id FK
+        uuid author_id FK
+        text body
+        bool deleted
+        bigint version
+    }
+    post_attachments {
+        uuid id PK
+        uuid post_id FK
+        uuid file_id FK "ON DELETE CASCADE"
+    }
+    notifications {
+        uuid id PK
+        uuid recipient_id FK
+        uuid actor_id FK
+        uuid organization_id FK
+        uuid post_id FK
+        uuid comment_id FK
+        tstz read_at
+    }
+    notification_preferences {
+        uuid id PK
+        uuid account_id FK "unique index"
+        bool post_comments
+        bool push_enabled
+    }
+    push_devices {
+        uuid id PK
+        uuid account_id FK
+        uuid session_id FK "ON DELETE CASCADE"
+        string token_hash "unique index"
+        text encrypted_token
+        string platform
+        bigint version
+        tstz expires_at
+    }
+    push_deliveries {
+        uuid id PK
+        uuid notification_id FK "ON DELETE CASCADE"
+        uuid device_id FK "ON DELETE CASCADE"
+        bigint device_version
+        string state
+    }
+    jobs {
+        uuid id PK
+        string kind
+        jsonb payload
+        uuid request_id
+        string state
+        int attempts
+        int max_attempts
+        tstz available_at
+        uuid claim_token
+        tstz lease_until
+        tstz deadline_at
+        string queue "m017"
+        string schedule_key "m017"
+    }
+    job_attempts {
+        uuid id PK
+        uuid job_id FK "ON DELETE CASCADE"
+        int attempt
+        string outcome
+        string error_code
+    }
+
+    accounts ||--o{ sessions : has
+    accounts ||--o{ challenges : has
+    accounts ||--o{ recovery_codes : has
+    accounts ||--o{ external_identities : links
+    accounts |o--o{ oauth_flows : "link flow"
+    accounts ||--o{ mail_deliveries : receives
+    accounts |o--o{ audit_events : actor
+    accounts ||--o{ organizations : owns
+    accounts ||--o{ memberships : member
+    organizations ||--o{ memberships : has
+    organizations ||--o{ api_clients : owns
+    api_clients ||--o{ api_keys : has
+    api_clients ||--o{ api_usage : charged
+    api_keys ||--o{ api_usage : admitted
+    organizations ||--o{ files : stores
+    accounts ||--o{ files : uploads
+    accounts ||--o| profiles : "0..1 profile"
+    organizations ||--o{ posts : contains
+    accounts ||--o{ posts : authors
+    posts ||--o{ comments : has
+    accounts ||--o{ comments : authors
+    posts ||--o{ post_attachments : has
+    files ||--o{ post_attachments : attached
+    accounts ||--o{ notifications : recipient
+    comments ||--o{ notifications : triggers
+    accounts ||--o| notification_preferences : "0..1"
+    accounts ||--o{ push_devices : registers
+    sessions ||--o{ push_devices : binds
+    notifications ||--o{ push_deliveries : fanout
+    push_devices ||--o{ push_deliveries : target
+    jobs ||--o{ job_attempts : history

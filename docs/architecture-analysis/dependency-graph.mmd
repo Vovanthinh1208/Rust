@@ -1,0 +1,28 @@
+%% Crate dependency graph (normal dependencies only). Evidence: Cargo.toml, crates/*/Cargo.toml, xtask/Cargo.toml
+flowchart TD
+    kit["hirune-axum-kit (lib: kit)<br/>bins: api, worker, maintenance, manage, openapi"]
+    application[application]
+    jobs[jobs]
+    mail[mail]
+    authcore[auth-core]
+    migration["migration (bin: migration)"]
+    testsupport["test-support (dev only)"]
+    xtask["xtask (tooling)"]
+
+    kit --> application
+    kit --> jobs
+    kit --> mail
+    kit --> migration
+    kit --> authcore
+    application --> authcore
+    application --> jobs
+    application --> mail
+    testsupport --> application
+    testsupport --> migration
+    testsupport --> authcore
+    testsupport --> jobs
+    xtask --> authcore
+    kit -. dev-dependency .-> testsupport
+
+    classDef infra fill:#eef,stroke:#669;
+    class jobs,mail,authcore,migration infra;

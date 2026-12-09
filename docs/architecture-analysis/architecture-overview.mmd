@@ -1,0 +1,39 @@
+%% High-level system architecture. Evidence: deploy/k3s/base/*.yaml, src/bootstrap.rs, src/bin/*.rs
+flowchart LR
+    client[Browser / Mobile / SSR / External API client]
+    cf[Cloudflare edge + Tunnel<br/>deploy/k3s/base/tunnel.yaml]
+    apisix[APISIX gateway<br/>deploy/k3s/base/gateway.yaml]
+    valkey[(Valkey<br/>edge IP counters only)]
+    subgraph app[hirune-kit image - one binary set]
+        api[api x2..4<br/>src/bin/api.rs]
+        worker[worker x1<br/>src/bin/worker.rs]
+        maint[maintenance x1<br/>src/bin/maintenance.rs]
+        manage[manage - one-off CLI<br/>src/bin/manage.rs]
+        migr[migration Job<br/>crates/migration/src/main.rs]
+    end
+    pg[(PostgreSQL<br/>accounts, sessions, rate limits,<br/>jobs, audit, content)]
+    s3[(S3-compatible store<br/>optional)]
+    meili[(Meilisearch<br/>optional)]
+    smtp[SMTP]
+    fcm[Firebase Cloud Messaging<br/>optional]
+    oidc[OIDC providers<br/>optional]
+    turnstile[Cloudflare Turnstile<br/>optional]
+
+    client --> cf --> apisix --> api
+    apisix <--> valkey
+    client -. presigned PUT/GET .-> s3
+    api --> pg
+    worker --> pg
+    maint --> pg
+    manage --> pg
+    migr --> pg
+    api --> s3
+    api --> meili
+    api --> oidc
+    api --> turnstile
+    worker --> smtp
+    worker --> fcm
+    worker --> meili
+    worker --> s3
+    maint --> meili
+    maint --> s3
