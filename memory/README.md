@@ -106,3 +106,6 @@ This index is updated when a milestone is complete.
 - [2026-10-18 — Native app authentication](2026-10-18-native-app-authentication.md):
   14/90-day default session lifetimes, native OIDC ID token login with opt-in
   client IDs, separate single-use native flows, and shared login rules.
+- [2026-12-09 — Web console frontend](2026-12-09-web-console.md):
+  React modular-monolith console in `frontend/`, cookie-session integration, and
+  contract gaps found (OpenAPI query locations, no current-session route).

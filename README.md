@@ -105,6 +105,15 @@ All keys and API replicas share the same PostgreSQL authority. See the
 [API access contract](docs/behavior/api-access.md) for routes, credential format,
 rotation, request accounting, and extension boundaries.
 
+## Web console
+
+`frontend/` is a React + TypeScript web console for this API (one Vite app,
+organized as a modular monolith). It uses the browser cookie session and covers
+sign-in with MFA, account security, organizations, posts, files, notifications,
+and API clients. Add `http://localhost:5173` to `ALLOWED_ORIGINS`, set `PUBLIC_URL`
+to it, then run `npm ci && npm run dev` in `frontend/`. See
+[frontend/README.md](frontend/README.md).
+
 ## Own the source
 
 Copy the repository and change the root Cargo package name, README/NOTICE,
