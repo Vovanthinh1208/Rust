@@ -92,7 +92,7 @@ fn copy_source(source: &Path, destination: &Path) -> Result<()> {
         }
         if matches!(
             name_text.as_ref(),
-            ".git" | "target" | ".idea" | ".env" | "logs"
+            ".git" | "target" | ".idea" | ".env" | "logs" | "node_modules"
         ) || name_text.starts_with(".env.") && name_text != ".env.example"
         {
             continue;
