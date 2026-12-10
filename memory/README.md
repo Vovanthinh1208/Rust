@@ -107,5 +107,5 @@ This index is updated when a milestone is complete.
   14/90-day default session lifetimes, native OIDC ID token login with opt-in
   client IDs, separate single-use native flows, and shared login rules.
 - [2026-12-10 — k3s system image pull](2026-12-10-k3s-image-import.md):
-  pull coredns and metrics-server inside the k3d nodes; host export failed on
-  ubuntu-26.04 runners.
+  pull system images inside each node and avoid platform-restricted Docker exports
+  for fixture images after CI failures on ubuntu-26.04 runners.
