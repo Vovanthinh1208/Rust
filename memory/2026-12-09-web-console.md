@@ -32,11 +32,11 @@ Local only, on 2026-12-09, against the local API with SeaweedFS and Meilisearch 
 - `PW_CHANNEL=chrome npm run test:e2e`: 5 tests pass (system Chrome; Playwright has no
   Chromium for macOS 13).
 - `madge --circular`: no cycles. `cargo fmt --check` and `cargo clippy -p xtask` pass.
-- Search results were not verified end to end. The running worker had started before
-  the Meilisearch settings were enabled, so it did not index. No remote CI ran.
+- Search, verified on 2026-12-10 after a worker restart and `just manage repair-search`:
+  post, member, and filename search return indexed results through the API and the UI
+  (one-off Playwright run in Chrome). No remote CI ran.
 
 ## Remaining work
 
-- Restart the worker with the search settings and verify post, profile, and filename search in the UI.
 - Fix the OpenAPI query-parameter location in the backend, then regenerate the types.
 - Add a frontend job to CI.
