@@ -106,6 +106,6 @@ This index is updated when a milestone is complete.
 - [2026-10-18 — Native app authentication](2026-10-18-native-app-authentication.md):
   14/90-day default session lifetimes, native OIDC ID token login with opt-in
   client IDs, separate single-use native flows, and shared login rules.
-- [2026-12-10 — k3s test image import](2026-12-10-k3s-image-import.md):
-  pin k3s test images to the daemon platform before export; fixes the CI
-  coredns import failure on ubuntu-26.04 runners.
+- [2026-12-10 — k3s system image pull](2026-12-10-k3s-image-import.md):
+  pull coredns and metrics-server inside the k3d nodes; host export failed on
+  ubuntu-26.04 runners.

@@ -1,29 +1,34 @@
-# 2026-12-10 — k3s test image import
+# 2026-12-10 — k3s system image pull
 
 ## Changes
 
-- `xtask/src/kubernetes_test.rs`: `pull_native_platform` replaces the plain `docker pull`
-  for the node image, the fixture images, and the k3s system images (coredns,
-  metrics-server). It reads the daemon architecture, selects the `linux/<arch>`
-  manifest with `docker manifest inspect`, pulls it by digest, and retags it.
+- `xtask/src/kubernetes_test.rs`: the k3s system images (coredns, metrics-server)
+  are no longer pulled by the host Docker and imported with `docker image save`.
+  `pull_image_in_nodes` runs `ctr images pull --snapshotter=native` in each k3d node.
+  `qualified_image_reference` expands short references, because `ctr` needs them in
+  full.
+- The node image and the fixture images keep the host pull and import.
 
 ## Decisions and constraints
 
 - On `ubuntu-latest` (now ubuntu-26.04) runners with the containerd image store,
   `docker image save --platform=linux rancher/mirrored-coredns-coredns:1.14.7` failed
-  with "does not provide the specified platform (linux/amd64)", although the
-  manifest list has linux/amd64 and the image config is linux/amd64. The cause in
-  Docker was not isolated; Docker 29.5.2 on a local machine does not reproduce it.
-  A single-platform tag removes the platform selection from the export.
-- The fix also affected every pull request since the runner image changed
-  (container job, step `cargo xtask test-k3s`).
+  with "does not provide the specified platform (linux/amd64)". The amd64 manifest
+  exists.
+- First attempt (commit fef3bd8): pull the amd64 manifest by digest and retag it.
+  CI still failed with the same error. The pull downloaded only 2 of the 12 layers.
+  The other layers already existed as snapshots from another image on the runner.
+- Probable cause: Docker reports an image as present for a platform only when it
+  holds every blob. A pull that reuses an existing snapshot does not store that
+  layer's blob, so the export finds no complete platform. This cause was inferred
+  from the CI log and was not confirmed in Docker source.
+- Pulling in the node needs registry access from the k3d nodes. The CI runner gives
+  this access.
 
 ## Validation
 
-- `cargo test -p xtask kubernetes_test`: 2 new unit tests pass.
+- `cargo test -p xtask kubernetes_test`: 1 unit test passes.
 - `cargo fmt` and `cargo clippy -p xtask --all-targets -D warnings`: pass.
-- Local Docker 29.5.2: manifest inspect → pull by digest → tag → `docker image save
-  --platform=linux` exports coredns 1.14.7 (amd64).
 - The full k3s fixture was not run locally. Remote CI decides.
 
 ## Remaining work

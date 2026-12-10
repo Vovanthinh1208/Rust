@@ -35,57 +35,12 @@ const IMAGES: &[&str] = &[
     "rancher/klipper-helm:v0.13.3-build20260727",
 ];
 
-/// Pulls the Docker daemon's own platform of `image` and points the tag at that
-/// single-platform manifest. With the containerd image store, `docker image save
-/// --platform=linux` can reject a pulled multi-platform tag as "does not provide the
-/// specified platform" (seen with `rancher/mirrored-coredns-coredns` on ubuntu-26.04
-/// runners). A single-platform tag needs no platform selection when it is exported.
-fn pull_native_platform(image: &str) -> Result<()> {
-    let version = Command::new("docker")
-        .args(["version", "--format", "{{.Server.Arch}}"])
-        .output()?;
-    ensure!(
-        version.status.success(),
-        "cannot read the Docker server architecture"
-    );
-    let architecture = String::from_utf8(version.stdout)?.trim().to_owned();
-    let inspection = Command::new("docker")
-        .args(["manifest", "inspect", image])
-        .output()?;
-    ensure!(
-        inspection.status.success(),
-        "cannot inspect the manifest of {image}: {}",
-        String::from_utf8_lossy(&inspection.stderr)
-    );
-    let manifest: Value = serde_json::from_slice(&inspection.stdout)?;
-    let Some(entries) = manifest["manifests"].as_array() else {
-        // A single-platform manifest needs no selection.
-        return crate::run(Command::new("docker").args(["pull", image]));
-    };
-    let digest = native_manifest_digest(entries, &architecture)
-        .with_context(|| format!("{image} has no linux/{architecture} manifest"))?;
-    let pinned = format!("{}@{digest}", image_repository(image));
-    crate::run(Command::new("docker").args(["pull", &pinned]))?;
-    crate::run(Command::new("docker").args(["tag", &pinned, image]))
-}
-
-/// Selects the Linux manifest for `architecture` from a manifest list or OCI index.
-fn native_manifest_digest<'a>(entries: &'a [Value], architecture: &str) -> Option<&'a str> {
-    entries
-        .iter()
-        .find(|entry| {
-            entry["platform"]["os"] == "linux" && entry["platform"]["architecture"] == architecture
-        })
-        .and_then(|entry| entry["digest"].as_str())
-}
-
-/// Removes the tag or digest from an image reference. A registry port is not a tag.
-fn image_repository(image: &str) -> &str {
-    let without_digest = image.split_once('@').map_or(image, |(name, _)| name);
-    let name_start = without_digest.rfind('/').map_or(0, |slash| slash + 1);
-    match without_digest[name_start..].rfind(':') {
-        Some(colon) => &without_digest[..name_start + colon],
-        None => without_digest,
+/// Expands a Docker short image reference to the full form that `ctr` requires.
+fn qualified_image_reference(image: &str) -> String {
+    match image.split_once('/') {
+        Some((host, _)) if host.contains(['.', ':']) || host == "localhost" => image.to_owned(),
+        Some(_) => format!("docker.io/{image}"),
+        None => format!("docker.io/library/{image}"),
     }
 }
 
@@ -237,7 +192,7 @@ impl Fixture {
 
     fn verify(&self, image: &str) -> Result<()> {
         for image in std::iter::once(NODE_IMAGE).chain(IMAGES.iter().copied()) {
-            pull_native_platform(image)?;
+            crate::run(Command::new("docker").args(["pull", image]))?;
         }
         let api_address = TcpListener::bind("127.0.0.1:0")?.local_addr()?.to_string();
         crate::run(Command::new("k3d").args([
@@ -275,7 +230,10 @@ impl Fixture {
         for image in std::iter::once(image).chain(IMAGES.iter().copied()) {
             self.import_image(image)?;
         }
-        // Import the distribution's exact system images for nodes that cannot pull.
+        // Pull the distribution's exact system images inside each node. The host Docker
+        // cannot export them reliably: with the containerd image store, a pull reuses
+        // layer snapshots shared with other images without storing their blobs, and
+        // `docker image save` then rejects the image as missing the platform.
         for name in ["coredns", "metrics-server"] {
             crate::run(&mut self.kubectl(&[
                 "wait",
@@ -289,8 +247,7 @@ impl Fixture {
             let system_image = system["spec"]["template"]["spec"]["containers"][0]["image"]
                 .as_str()
                 .context("system image missing")?;
-            pull_native_platform(system_image)?;
-            self.import_image(system_image)?;
+            self.pull_image_in_nodes(system_image)?;
         }
         crate::run(&mut self.kubectl(&[
             "wait",
@@ -764,6 +721,24 @@ print('Dev tunnel-labelled Pod cannot reach prod gateway, API, or Valkey.')"#,
         Ok(())
     }
 
+    fn pull_image_in_nodes(&self, image: &str) -> Result<()> {
+        for role in ["server", "agent"] {
+            let node = format!("k3d-{}-{role}-0", self.cluster);
+            crate::run(Command::new("docker").args([
+                "exec",
+                &node,
+                "ctr",
+                "--address=/run/k3s/containerd/containerd.sock",
+                "--namespace=k8s.io",
+                "images",
+                "pull",
+                "--snapshotter=native",
+                &qualified_image_reference(image),
+            ]))?;
+        }
+        Ok(())
+    }
+
     fn check_unfinished_migration(&self) -> Result<()> {
         self.apply(json!({"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"hirune-migration"},
             "spec":{"suspend":true,"template":{"spec":{"restartPolicy":"Never",
@@ -1054,36 +1029,25 @@ impl Drop for Fixture {
 
 #[cfg(test)]
 mod tests {
-    use super::{image_repository, native_manifest_digest};
-    use serde_json::json;
+    use super::qualified_image_reference;
 
     #[test]
-    fn image_repository_removes_tag_and_digest() {
+    fn qualified_image_reference_adds_the_default_registry() {
         assert_eq!(
-            image_repository("rancher/mirrored-coredns-coredns:1.14.7"),
-            "rancher/mirrored-coredns-coredns"
-        );
-        assert_eq!(image_repository("postgres:18-alpine"), "postgres");
-        assert_eq!(
-            image_repository("registry.local:5000/team/app:1.0"),
-            "registry.local:5000/team/app"
+            qualified_image_reference("rancher/mirrored-coredns-coredns:1.14.7"),
+            "docker.io/rancher/mirrored-coredns-coredns:1.14.7"
         );
         assert_eq!(
-            image_repository("registry.local:5000/team/app"),
-            "registry.local:5000/team/app"
+            qualified_image_reference("caddy:2.11.7-alpine"),
+            "docker.io/library/caddy:2.11.7-alpine"
         );
-        assert_eq!(image_repository("busybox@sha256:abc"), "busybox");
-    }
-
-    #[test]
-    fn native_manifest_digest_selects_linux_architecture() {
-        let entries = json!([
-            {"digest": "sha256:arm", "platform": {"os": "linux", "architecture": "arm64"}},
-            {"digest": "sha256:att", "platform": {"os": "unknown", "architecture": "unknown"}},
-            {"digest": "sha256:amd", "platform": {"os": "linux", "architecture": "amd64"}}
-        ]);
-        let entries = entries.as_array().unwrap();
-        assert_eq!(native_manifest_digest(entries, "amd64"), Some("sha256:amd"));
-        assert_eq!(native_manifest_digest(entries, "s390x"), None);
+        assert_eq!(
+            qualified_image_reference("registry.local:5000/team/app:1.0"),
+            "registry.local:5000/team/app:1.0"
+        );
+        assert_eq!(
+            qualified_image_reference("localhost/app:1.0"),
+            "localhost/app:1.0"
+        );
     }
 }
