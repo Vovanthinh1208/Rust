@@ -35,6 +35,15 @@ const IMAGES: &[&str] = &[
     "rancher/klipper-helm:v0.13.3-build20260727",
 ];
 
+/// Expands a Docker short image reference to the full form that `ctr` requires.
+fn qualified_image_reference(image: &str) -> String {
+    match image.split_once('/') {
+        Some((host, _)) if host.contains(['.', ':']) || host == "localhost" => image.to_owned(),
+        Some(_) => format!("docker.io/{image}"),
+        None => format!("docker.io/library/{image}"),
+    }
+}
+
 pub(crate) fn configure_api_spread(profile: &Path) -> Result<()> {
     fs::write(
         profile.join("api-spread.yaml"),
@@ -221,7 +230,10 @@ impl Fixture {
         for image in std::iter::once(image).chain(IMAGES.iter().copied()) {
             self.import_image(image)?;
         }
-        // Import the distribution's exact system images for nodes that cannot pull.
+        // Pull the distribution's exact system images inside each node. The host Docker
+        // cannot export them reliably: with the containerd image store, a pull reuses
+        // layer snapshots shared with other images without storing their blobs, and
+        // `docker image save` then rejects the image as missing the platform.
         for name in ["coredns", "metrics-server"] {
             crate::run(&mut self.kubectl(&[
                 "wait",
@@ -235,8 +247,7 @@ impl Fixture {
             let system_image = system["spec"]["template"]["spec"]["containers"][0]["image"]
                 .as_str()
                 .context("system image missing")?;
-            crate::run(Command::new("docker").args(["pull", system_image]))?;
-            self.import_image(system_image)?;
+            self.pull_image_in_nodes(system_image)?;
         }
         crate::run(&mut self.kubectl(&[
             "wait",
@@ -677,12 +688,11 @@ print('Dev tunnel-labelled Pod cannot reach prod gateway, API, or Valkey.')"#,
     }
 
     fn import_image(&self, image: &str) -> Result<()> {
-        // Export the daemon's Linux platform only; cached indexes can reference absent variants.
         // k3d's importer assumes overlayfs. Match the native snapshotter explicitly.
         for role in ["server", "agent"] {
             let node = format!("k3d-{}-{role}-0", self.cluster);
             let mut save = Command::new("docker")
-                .args(["image", "save", "--platform=linux", image])
+                .args(["image", "save", image])
                 .stdout(Stdio::piped())
                 .spawn()?;
             let result = Command::new("docker")
@@ -706,6 +716,24 @@ print('Dev tunnel-labelled Pod cannot reach prod gateway, API, or Valkey.')"#,
                 result?.success() && saved.success(),
                 "native image import failed for {image}"
             );
+        }
+        Ok(())
+    }
+
+    fn pull_image_in_nodes(&self, image: &str) -> Result<()> {
+        for role in ["server", "agent"] {
+            let node = format!("k3d-{}-{role}-0", self.cluster);
+            crate::run(Command::new("docker").args([
+                "exec",
+                &node,
+                "ctr",
+                "--address=/run/k3s/containerd/containerd.sock",
+                "--namespace=k8s.io",
+                "images",
+                "pull",
+                "--snapshotter=native",
+                &qualified_image_reference(image),
+            ]))?;
         }
         Ok(())
     }
@@ -995,5 +1023,30 @@ impl Drop for Fixture {
             .args(["cluster", "delete", &self.cluster])
             .env("KUBECONFIG", self.directory.path().join("kubeconfig"))
             .status();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::qualified_image_reference;
+
+    #[test]
+    fn qualified_image_reference_adds_the_default_registry() {
+        assert_eq!(
+            qualified_image_reference("rancher/mirrored-coredns-coredns:1.14.7"),
+            "docker.io/rancher/mirrored-coredns-coredns:1.14.7"
+        );
+        assert_eq!(
+            qualified_image_reference("caddy:2.11.7-alpine"),
+            "docker.io/library/caddy:2.11.7-alpine"
+        );
+        assert_eq!(
+            qualified_image_reference("registry.local:5000/team/app:1.0"),
+            "registry.local:5000/team/app:1.0"
+        );
+        assert_eq!(
+            qualified_image_reference("localhost/app:1.0"),
+            "localhost/app:1.0"
+        );
     }
 }
