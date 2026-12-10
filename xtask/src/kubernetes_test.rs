@@ -236,7 +236,7 @@ impl Fixture {
         ensure!(config.status.success(), "cannot get isolated kubeconfig");
         fs::write(self.directory.path().join("kubeconfig"), &config.stdout)?;
         for image in std::iter::once(image).chain(IMAGES.iter().copied()) {
-            self.import_image(image, &platform)?;
+            self.import_image(image)?;
         }
         // Import the distribution's exact system images for nodes that cannot pull.
         for name in ["coredns", "metrics-server"] {
@@ -258,7 +258,7 @@ impl Fixture {
                 &platform,
                 system_image,
             ]))?;
-            self.import_image(system_image, &platform)?;
+            self.import_image(system_image)?;
         }
         crate::run(&mut self.kubectl(&[
             "wait",
@@ -698,14 +698,14 @@ print('Dev tunnel-labelled Pod cannot reach prod gateway, API, or Valkey.')"#,
             .clone())
     }
 
-    fn import_image(&self, image: &str, platform: &str) -> Result<()> {
-        // Export only the daemon's platform; cached indexes can reference absent variants.
+    fn import_image(&self, image: &str) -> Result<()> {
+        // The image was pulled for the Docker daemon's platform. Export local images without
+        // Docker's platform-specific archive lookup, which can reject images it just pulled.
         // k3d's importer assumes overlayfs. Match the native snapshotter explicitly.
-        let platform_argument = format!("--platform={platform}");
         for role in ["server", "agent"] {
             let node = format!("k3d-{}-{role}-0", self.cluster);
             let mut save = Command::new("docker")
-                .args(["image", "save", &platform_argument, image])
+                .args(["image", "save", image])
                 .stdout(Stdio::piped())
                 .spawn()?;
             let result = Command::new("docker")
