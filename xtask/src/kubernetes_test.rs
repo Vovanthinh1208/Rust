@@ -35,6 +35,22 @@ const IMAGES: &[&str] = &[
     "rancher/klipper-helm:v0.13.3-build20260727",
 ];
 
+fn docker_platform() -> Result<String> {
+    let output = Command::new("docker")
+        .args(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"])
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "cannot determine Docker server platform"
+    );
+    let platform = String::from_utf8(output.stdout)?.trim().to_owned();
+    ensure!(
+        platform.starts_with("linux/") && platform.len() > "linux/".len(),
+        "k3s fixture requires a Linux Docker daemon"
+    );
+    Ok(platform)
+}
+
 pub(crate) fn configure_api_spread(profile: &Path) -> Result<()> {
     fs::write(
         profile.join("api-spread.yaml"),
@@ -182,8 +198,9 @@ impl Fixture {
     }
 
     fn verify(&self, image: &str) -> Result<()> {
+        let platform = docker_platform()?;
         for image in std::iter::once(NODE_IMAGE).chain(IMAGES.iter().copied()) {
-            crate::run(Command::new("docker").args(["pull", image]))?;
+            crate::run(Command::new("docker").args(["pull", "--platform", &platform, image]))?;
         }
         let api_address = TcpListener::bind("127.0.0.1:0")?.local_addr()?.to_string();
         crate::run(Command::new("k3d").args([
@@ -219,7 +236,7 @@ impl Fixture {
         ensure!(config.status.success(), "cannot get isolated kubeconfig");
         fs::write(self.directory.path().join("kubeconfig"), &config.stdout)?;
         for image in std::iter::once(image).chain(IMAGES.iter().copied()) {
-            self.import_image(image)?;
+            self.import_image(image, &platform)?;
         }
         // Import the distribution's exact system images for nodes that cannot pull.
         for name in ["coredns", "metrics-server"] {
@@ -235,8 +252,13 @@ impl Fixture {
             let system_image = system["spec"]["template"]["spec"]["containers"][0]["image"]
                 .as_str()
                 .context("system image missing")?;
-            crate::run(Command::new("docker").args(["pull", system_image]))?;
-            self.import_image(system_image)?;
+            crate::run(Command::new("docker").args([
+                "pull",
+                "--platform",
+                &platform,
+                system_image,
+            ]))?;
+            self.import_image(system_image, &platform)?;
         }
         crate::run(&mut self.kubectl(&[
             "wait",
@@ -676,13 +698,14 @@ print('Dev tunnel-labelled Pod cannot reach prod gateway, API, or Valkey.')"#,
             .clone())
     }
 
-    fn import_image(&self, image: &str) -> Result<()> {
-        // Export the daemon's Linux platform only; cached indexes can reference absent variants.
+    fn import_image(&self, image: &str, platform: &str) -> Result<()> {
+        // Export only the daemon's platform; cached indexes can reference absent variants.
         // k3d's importer assumes overlayfs. Match the native snapshotter explicitly.
+        let platform_argument = format!("--platform={platform}");
         for role in ["server", "agent"] {
             let node = format!("k3d-{}-{role}-0", self.cluster);
             let mut save = Command::new("docker")
-                .args(["image", "save", "--platform=linux", image])
+                .args(["image", "save", &platform_argument, image])
                 .stdout(Stdio::piped())
                 .spawn()?;
             let result = Command::new("docker")

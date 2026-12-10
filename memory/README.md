@@ -3,6 +3,9 @@
 Record durable implementation decisions and validation evidence using [TEMPLATE.md](TEMPLATE.md).
 This index is updated when a milestone is complete.
 
+- [2026-12-10 — Kubernetes fixture image platforms](2026-12-10-k3s-image-platforms.md):
+  explicit Docker daemon platform selection for fixture image pulls and imports.
+
 - [2026-11-02 — AxumKit retirement](2026-11-02-axumkit-retirement.md):
   one-time Hirune source snapshot, forwarding README, preserved legacy history,
   and retired repository automation.
