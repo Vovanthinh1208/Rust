@@ -688,13 +688,12 @@ print('Dev tunnel-labelled Pod cannot reach prod gateway, API, or Valkey.')"#,
     }
 
     fn import_image(&self, image: &str) -> Result<()> {
-        // Export the already-pinned image without Docker's platform filter, which can reject a
-        // valid linux/amd64 image on the runner's containerd image store.
+        // Export the daemon's Linux platform only; cached indexes can reference absent variants.
         // k3d's importer assumes overlayfs. Match the native snapshotter explicitly.
         for role in ["server", "agent"] {
             let node = format!("k3d-{}-{role}-0", self.cluster);
             let mut save = Command::new("docker")
-                .args(["image", "save", image])
+                .args(["image", "save", "--platform=linux", image])
                 .stdout(Stdio::piped())
                 .spawn()?;
             let result = Command::new("docker")
